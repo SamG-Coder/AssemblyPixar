@@ -1,0 +1,121 @@
+// Depth-aware circular gather, near/far rejection and aperture-weighted highlights.
+#define COC(out,z) {F(it) INV(it,z) MAD(it,it,fd,-1.0) ABS(it,it) ADD(it,it,-0.078) MAX(it,it,0.0) MUL(out,it,lens) MIN(out,out,cap) }
+#define COORD(xx,yy,ww,hh,ox,oy,rr) {F(Xd) F(Yd) I(iy) I(ix) I(maxx) I(maxy) MAD(Xd,ox,rr,xx) MAD(Yd,oy,rr,yy) cvt.rni.s32.f32 ix,Xd; cvt.rni.s32.f32 iy,Yd; max.s32 ix,ix,0; max.s32 iy,iy,0; sub.u32 maxx,ww,1; sub.u32 maxy,hh,1; min.u32 ix,ix,maxx; min.u32 iy,iy,maxy; mad.lo.u32 idx,iy,ww,ix; }
+.visible .entry focus(.param .u64 heap){
+ HEAP PIXEL CAMERA
+ L(ptr) V(col) F(z) F(cap) F(rad) F(w) I(idx) P(p)
+ mad.wide.u32 ptr,id,16,base; LOAD4(col,z,ptr+0x11000000)
+ cvt.rn.f32.u32 w,W; MUL(cap,w,0.031) COC(rad,z)
+
+ F(x) F(y) F(angle) F(ro) F(ox) F(oy) F(d) F(d2) F(z2) F(r2) F(l) F(n) F(k)
+ V(tap) V(acc) L(tex) I(it)
+ cvt.rn.f32.u32 x,X; cvt.rn.f32.u32 y,Y; HASH(angle,id) MUL(angle,angle,6.2831853)
+#include "contact.ptx"
+ setp.lt.f32 p,rad,0.62; @p bra focused;
+ MOV(n,1.0) CP(acc,col) mov.u32 it,0;
+iris:
+ ADD(angle,angle,2.39996323) SIN(oy,angle) COS(ox,angle)
+ cvt.rn.f32.u32 ro,it; MAD(ro,ro,0.015625,0.0078125) SQ(ro,ro) MUL(d,ro,rad)
+ COORD(x,y,W,H,ox,oy,d)
+ mad.wide.u32 tex,idx,16,base; LOAD4(tap,z2,tex+0x11000000)
+ COC(r2,z2) SUB(k,r2,d) ADD(k,k,1.0) SAT(k,k)
+ setp.ge.f32 p,z2,z; SEL(k,p,1.0,k)
+ MAX(l,tapx,tapy) MAX(l,l,tapz) MIN(l,l,4.0)
+ MAD(l,l,0.27,1.0) MUL(k,k,l)
+ ACC(acc,tap,k) ADD(n,n,k)
+ add.u32 it,it,1; setp.lt.u32 p,it,64; @p bra iris;
+ INV(n,n) SCALE(col,acc,n)
+focused:
+ I(hair) I(src) I(vary) V(fiber) F(root) F(tint)
+ mad.wide.u32 tex,id,4,base; ld.global.u32 hair,[tex+0x2e000000];
+ setp.eq.u32 p,hair,0; @p bra bare;
+ and.b32 src,hair,0xffffff; mad.wide.u32 tex,src,16,base; LOAD4(fiber,root,tex+0x11000000)
+ HASH(tint,src) MAD(tint,tint,0.41,0.78) SCALE(fiber,fiber,tint)
+ SUB(tint,z,root) RAMP(tint,tint,0.0,8.0) MAD(tint,tint,0.34,0.325)
+ VMIX(col,col,fiber,tint)
+bare:
+ STORE4(ptr+0x19000000,col,z)
+ ret;
+}
+.visible .entry glare(.param .u64 heap){
+ HEAP
+ I(X) I(Y) I(a) I(b) I(c) I(d) I(ww) I(hh) I(idx) I(row) I(column) I(lo) P(p)
+ mov.u32 a,%ctaid.x; mov.u32 b,%ctaid.y; mov.u32 c,%tid.x; mov.u32 d,%tid.y;
+ mad.lo.u32 X,a,16,c; mad.lo.u32 Y,b,16,d; shr.u32 ww,W,2; shr.u32 hh,H,2;
+ setp.ge.u32 p,X,ww; @p ret; setp.ge.u32 p,Y,hh; @p ret;
+ V(col) V(tap) F(z) F(lum) L(addr)
+ SET(col,0.0,0.0,0.0) mov.u32 row,0;
+rows:
+ mov.u32 column,0;
+cols:
+ mad.lo.u32 a,X,4,column; mad.lo.u32 b,Y,4,row; mad.lo.u32 idx,b,W,a;
+ mad.wide.u32 addr,idx,16,base; LOAD4(tap,z,addr+0x19000000)
+ MAX(lum,tapx,tapy) MAX(lum,lum,tapz) RAMP(lum,lum,0.32,1.35)
+ ACC(col,tap,lum)
+ add.u32 column,column,1; setp.lt.u32 p,column,4; @p bra cols;
+ add.u32 row,row,1; setp.lt.u32 p,row,4; @p bra rows;
+ SCALE(col,col,0.0625)
+ mad.lo.u32 idx,Y,ww,X; mad.wide.u32 addr,idx,16,base;
+ STORE4(addr+0x21000000,col,z)
+ ret;
+}
+// Soft highlight roll-off, gentle toe and print grain
+#define ENCODE(v,n) MAX(a,v,0.0) MAD(b,a,0.93,0.191) MUL(b,a,b) MAD(c,a,0.91,0.623) MAD(c,a,c,0.278) INV(c,c) MUL(a,b,c) SQ(a,a) MAD(a,a,opacity,grain) SAT(a,a) MUL(a,a,255.0) cvt.rni.u32.f32 ch,a; shl.b32 ch,ch,n; or.b32 rgb,rgb,ch;
+.visible .entry expose(.param .u64 heap){
+ HEAP PIXEL CAMERA DIM
+ L(ptr) V(col) F(z) F(a) F(b) F(c) F(d) F(e) F(f) F(g) F(j) F(k) F(m) F(n) F(q) F(s) F(u) F(v) F(grain) F(opacity) I(rgb) I(ch) P(p)
+ mad.wide.u32 ptr,id,16,base; LOAD4(col,z,ptr+0x19000000)
+ // Resolve high-contrast defocused disks before halation
+ F(coc) F(cap) MUL(cap,w,0.031) COC(coc,z)
+ setp.lt.f32 p,coc,2.1; @p bra sharp;
+ setp.lt.u32 p,X,1; @p bra sharp; setp.lt.u32 p,Y,1; @p bra sharp;
+ I(nw) I(nh) sub.u32 nw,W,1; sub.u32 nh,H,1;
+ setp.ge.u32 p,X,nw; @p bra sharp; setp.ge.u32 p,Y,nh; @p bra sharp;
+ L(prev) L(next) L(step) mul.wide.u32 step,W,16; sub.u64 prev,ptr,step; add.u64 next,ptr,step;
+ V(neighbor) V(smoothed) SCALE(smoothed,col,4.0)
+#define TAP(origin,offset,weight) LOAD4(neighbor,a,origin+offset) ACC(smoothed,neighbor,weight)
+ TAP(prev,0x18fffff0,1.0) TAP(prev,0x19000000,2.0) TAP(prev,0x19000010,1.0)
+ TAP(ptr,0x18fffff0,2.0) TAP(ptr,0x19000010,2.0)
+ TAP(next,0x18fffff0,1.0) TAP(next,0x19000000,2.0) TAP(next,0x19000010,1.0)
+ SCALE(col,smoothed,0.0625)
+sharp:
+ F(x) F(y) F(ox) F(oy) F(rad) F(turn) V(bloom) V(tap) F(weight)
+ I(ww) I(hh) I(idx) I(it)
+ shr.u32 ww,W,2; shr.u32 hh,H,2;
+ cvt.rn.f32.u32 x,X; cvt.rn.f32.u32 y,Y; MAD(x,x,0.25,-0.375) MAD(y,y,0.25,-0.375)
+ SET(bloom,0.0,0.0,0.0)
+ HASH(turn,id) MUL(turn,turn,6.283185) MOV(weight,0.0) mov.u32 it,0;
+halation:
+ ADD(turn,turn,2.39996323) SIN(oy,turn) COS(ox,turn)
+ cvt.rn.f32.u32 a,it; MAD(a,a,0.02083333,0.01) SQR(b,a) MUL(rad,w,0.016) MUL(rad,rad,b)
+ COORD(x,y,ww,hh,ox,oy,rad)
+ mad.wide.u32 ptr,idx,16,base; LOAD4(tap,d,ptr+0x21000000)
+ PLUS(bloom,bloom,tap)
+ add.u32 it,it,1; setp.lt.u32 p,it,48; @p bra halation;
+ ACC(col,bloom,0.0036)
+ F(rain) F(flash) F(swarm) F(air) ld.global.v4.f32 {rain,flash,swarm,air},[base+96];
+ F(aspect) F(cx) F(cy) INV(aspect,w) MUL(cx,px,aspect) MUL(cy,py,aspect)
+#include "overlay.ptx"
+ // Radial falloff
+ SQR(a,cx) MUL(b,cy,1.24) MAD(a,b,b,a)
+ MAD(a,a,-1.38,0.802) MAX(a,a,0.19) SCALE(col,col,a)
+ // Soft filmic desaturation in overbright areas
+ MAX(a,colx,coly) MAX(a,a,colz) RAMP(b,a,1.24,0.24) MUL(b,b,0.13)
+ MIX(col,a,a,a,b)
+ // Half-frame shutter. Resolve linear radiance before tone mapping.
+ I(pass) I(passes) L(hold) V(earlier)
+ ld.global.u32 pass,[base+148]; ld.global.u32 passes,[base+152];
+ mad.wide.u32 hold,id,16,base; setp.eq.u32 p,pass,0; @p bra firstPass;
+ LOAD4(earlier,a,hold+0x31000000) PLUS(col,col,earlier)
+firstPass:
+ add.u32 pass,pass,1; setp.eq.u32 p,pass,passes; @p bra lastPass;
+ STORE4(hold+0x31000000,col,z) ret;
+lastPass:
+ cvt.rn.f32.u32 a,passes; INV(a,a) SCALE(col,col,a)
+ ld.global.f32 opacity,[base+136];
+ cvt.rzi.u32.f32 ch,time; mad.lo.u32 ch,ch,91481,id; HASH(grain,ch) MAD(grain,grain,0.008,-0.004) MUL(grain,grain,opacity)
+ mov.u32 rgb,0xff000000;
+ ENCODE(colx,0) ENCODE(coly,8) ENCODE(colz,16)
+ mad.wide.u32 ptr,id,4,base; st.global.u32 [ptr+0x23000000],rgb;
+ ret;
+}

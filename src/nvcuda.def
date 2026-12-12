@@ -1,0 +1,12 @@
+LIBRARY nvcuda.dll
+EXPORTS
+    cuInit
+    cuDeviceGet
+    cuCtxCreate_v2
+    cuModuleLoad
+    cuModuleGetFunction
+    cuMemAlloc_v2
+    cuMemcpyHtoD_v2
+    cuMemsetD32_v2
+    cuLaunchKernel
+    cuMemcpyDtoH_v2

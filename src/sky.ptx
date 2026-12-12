@@ -1,0 +1,29 @@
+// Parallax ridgelines, starfield and high cirrus. One continuous sky across cuts.
+ V(moon) F(moonDist) F(alt) F(nebul) F(hazeB)
+ MAD(alt,rdy,1.64,0.13) SAT(alt,alt)
+ SET(col,0.079,0.226,0.51) MIX(col,0.004,0.012,0.085,alt)
+ MUL(u,rdx,2.85) MAD(u,time,0.0035,u) MUL(v,rdy,4.85)
+ NOISE(a,u,v) MUL(u,u,2.41) MUL(v,v,2.47) NOISE(b,u,v)
+ MUL(u,u,2.2) MUL(v,v,2.55) NOISE(c,u,v)
+ MUL(nebul,a,0.51) MAD(nebul,b,0.31,nebul) MAD(nebul,c,0.18,nebul)
+ RAMP(d,nebul,0.42,3.36) LIGHT(col,d,0.022,0.071,0.157)
+ MUL(u,rdx,78.0) MUL(v,rdy,78.0) HASH2(d,u,v) FRAC(u,u) FRAC(v,v)
+ ADD(u,u,-0.5) ADD(v,v,-0.5) SQR(a,u) MAD(a,v,v,a)
+ RAMP(b,d,0.869,8.0) MUL(c,a,-187.0) EXP(c,c) MUL(b,b,c)
+ MAD(c,d,783.0,time) SIN(c,c) MAD(c,c,0.31,0.79) MUL(b,b,c)
+ LIGHT(col,b,1.38,1.5,1.82)
+ // Fixed moon; gentle drift of high cloud in front
+ SET(moon,0.198,0.306,-0.931) NORM(moon)
+ MINUS(T,rd,moon) DOT(moonDist,T,T) SQ(moonDist,moonDist)
+ MUL(a,moonDist,-8.0) EXP(a,a) LIGHT(col,a,0.45,0.315,0.117)
+ RAMP(b,moonDist,0.091,-625.0)
+ MUL(u,rdx,31.0) MUL(v,rdy,32.0) NOISE(c,u,v)
+ MUL(u,u,3.1) MUL(v,v,2.9) NOISE(d,u,v) MAD(c,d,0.44,c)
+ MAD(c,c,0.49,1.01) MUL(b,b,c) LIGHT(col,b,2.65,1.79,0.68)
+ // Faraway folded hills
+#define RIDGE(depth,baseY,freq,mult,rr,gg,bb) {F(land) F(mist) MAD(u,Ox,depth,rdx) MUL(u,u,freq) MOV(v,freq) NOISE(a,u,v) MUL(u,u,3.77) NOISE(b,u,v) MUL(u,u,3.8) NOISE(c,u,v) MAD(a,b,0.34,a) MAD(a,c,0.18,a) MAD(land,a,mult,baseY) MAD(mist,Oy,depth,rdy) SUB(mist,land,mist) RAMP(a,mist,0.0,178.0) MIX(col,rr,gg,bb,a)}
+ RIDGE(0.008,0.05,4.70,0.116,0.073,0.195,0.31)
+ RIDGE(0.013,-0.039,6.23,0.12,0.036,0.129,0.226)
+ RIDGE(0.023,-0.13,7.781,0.146,0.013,0.058,0.14)
+ // Fog on a storm front
+ MAD(g,rain,-0.72,1.0) SCALE(col,col,g) LIGHT(col,flash,0.31,0.52,0.82)

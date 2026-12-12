@@ -1,0 +1,70 @@
+// Nearest root of a ray transformed into local ellipsoid space, in camera depth.
+.visible .entry trace(.param .u64 heap){
+ HEAP PIXEL CAMERA DIM
+ I(tile) I(tw) I(count) L(list)
+ shr.u32 tw,W,4; mad.lo.u32 tile,by,tw,bx;
+ mad.wide.u32 list,tile,4,base; ld.global.u32 count,[list+0xa00000]; min.u32 count,count,2048;
+ mad.wide.u32 list,tile,8192,base; add.u64 list,list,0xb00000;
+ V(Li) F(power) LOAD4(Li,power,base+80)
+ F(rain) F(flash) F(swarm) F(air) ld.global.v4.f32 {rain,flash,swarm,air},[base+96];
+ F(a) F(b) F(c) F(d) F(e) F(f) F(g) F(j) F(k) F(m) F(q) F(s) F(u) F(v)
+ P(p) P(p2) P(p3)
+ V(geo) F(mask) V(sum) V(col) V(D) V(rd) F(minT) F(t) F(iv) F(sp) F(si) F(dx) F(dy)
+ MOV(mask,0.0) SET(geo,0.0,0.0,0.0) SET(sum,0.0,0.0,0.0) MOV(minT,1000.0) INV(iv,foc)
+ I(sn) mov.u32 sn,0; cvt.rn.f32.u32 sp,spp; INV(sp,sp)
+sampleLoop:
+ cvt.rn.f32.u32 si,sn; ADD(si,si,0.5)
+ MAD(dx,si,sp,-0.5) MUL(dy,si,0.618033989) FRAC(dy,dy) ADD(dy,dy,-0.5)
+ setp.eq.u32 p,spp,1; @p mov.f32 dy,0.0;
+ ADD(dx,dx,px) ADD(dy,dy,py) MUL(dx,dx,iv) MUL(dy,dy,iv)
+ SCALE(D,B,-1.0) ACC(D,R,dx) ACC(D,U,dy)
+ CP(rd,D) NORM(rd)
+ I(hid) I(obj) I(cur) L(addr) L(ob)
+ mov.u32 hid,0xffffffff; MOV(t,1000.0) mov.u32 cur,0;
+ setp.eq.u32 p,count,0; @p bra sky;
+ V(E) V(G) V(Q) V(T) V(Vd) V(A) V(Hit) F(near)
+loop:
+ mad.wide.u32 addr,cur,4,list;
+ ld.global.u32 obj,[addr]; mad.wide.u32 ob,obj,64,base; add.u64 ob,ob,0x500000;
+ ld.global.f32 near,[ob+12];
+ setp.ge.f32 p,near,t; @p bra skip;
+ LOAD4(E,Ax,ob+16) LOAD4(G,Ay,ob+32) LOAD4(Q,Az,ob+48)
+ DOT(Vdx,D,E) DOT(Vdy,D,G) DOT(Vdz,D,Q)
+ DOT(a,Vd,Vd) DOT(b,A,Vd)
+ // |Vd x A|^2 avoids subtracting large nearly equal distances on small objects.
+ CROSS(T,Vd,A) DOT(c,T,T) SUB(c,a,c)
+ setp.le.f32 p,c,0.0; @p bra skip;
+ SQ(c,c) SUB(c,b,c) INV(a,a) MUL(c,c,a)
+ setp.gt.f32 p,c,0.015; setp.lt.and.f32 p,c,t,p;
+ @p mov.f32 t,c; @p mov.u32 hid,obj;
+skip:
+ add.u32 cur,cur,1; setp.lt.u32 p,cur,count; @p bra loop;
+ setp.eq.u32 p,hid,0xffffffff; @p bra sky;
+ mad.wide.u32 ob,hid,64,base; add.u64 ob,ob,0x500000;
+ LOAD4(E,Ax,ob+16) LOAD4(G,Ay,ob+32) LOAD4(Q,Az,ob+48)
+ DOT(Vdx,D,E) DOT(Vdy,D,G) DOT(Vdz,D,Q)
+ SCALE(Hit,Vd,t) MINUS(Hit,Hit,A) NORM(Hit)
+ V(N) V(Wp) V(baseCol) V(Sun) V(luv)
+ SCALE(N,E,Hitx) ACC(N,G,Hity) ACC(N,Q,Hitz) NORM(N)
+ CP(Wp,O) ACC(Wp,D,t)
+ I(mat) I(rgb) I(ic) F(k1) F(k2)
+ mad.wide.u32 addr,hid,80,base; add.u64 addr,addr,4160;
+ ld.global.v2.u32 {mat,rgb},[addr]; ld.global.v2.f32 {k1,k2},[addr+8];
+#define PIGMENT(ch,bit) bfe.u32 ic,rgb,bit,8; cvt.rn.f32.u32 ch,ic; MUL(ch,ch,0.003921569) SQR(ch,ch)
+ PIGMENT(baseColx,16) PIGMENT(baseColy,8) PIGMENT(baseColz,0)
+ setp.lt.f32 p,t,minT; @p mov.f32 geox,Nx; @p mov.f32 geoy,Ny; @p mov.f32 geoz,Nz; setp.eq.u32 p2,mat,3; selp.f32 a,0.21,1.0,p2; setp.eq.u32 p2,mat,1; @p mov.f32 a,1.14; @p mov.f32 mask,a;
+#include "surface.ptx"
+ bra composite;
+sky:
+#include "sky.ptx"
+composite:
+ // In-scattering along the ray to the firefly
+ V(gl) MINUS(gl,Li,O) DOT(a,gl,rd) SCALE(T,rd,a) MINUS(T,gl,T) DOT(b,T,T)
+ DOT(d,D,rd) MAD(d,t,d,0.5) SUB(d,d,a) SAT(d,d) MAX(a,a,0.0) SAT(a,a) MUL(d,d,a)
+ MAD(b,b,11.0,1.0) INV(b,b) MUL(b,b,d) MUL(b,b,power) LIGHT(col,b,0.55,0.205,0.025)
+ PLUS(sum,sum,col) MIN(minT,minT,t)
+ add.u32 sn,sn,1; setp.lt.u32 p,sn,spp; @p bra sampleLoop;
+ SCALE(sum,sum,sp)
+ mad.wide.u32 addr,id,16,base; STORE4(addr+0x11000000,sum,minT) STORE4(addr+0x26000000,geo,mask) mad.wide.u32 addr,id,4,base; st.global.u32 [addr+0x2e000000],0;
+ ret;
+}

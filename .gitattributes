@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.webp binary
+*.png binary
+*.jpg binary
+*.s linguist-language=Assembly
+*.ptx linguist-language=Assembly

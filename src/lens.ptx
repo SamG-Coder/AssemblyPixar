@@ -1,0 +1,113 @@
+// GLOW  |  Handwritten PTX assembly for sm_120
+.version 8.8
+.target sm_120
+.address_size 64
+
+#define F(a) .reg .f32 a;
+#define I(a) .reg .u32 a;
+#define P(a) .reg .pred a;
+#define L(a) .reg .u64 a;
+#define V(a) .reg .f32 a##x,a##y,a##z;
+#define MOV(a,b) mov.f32 a,b;
+#define ADD(a,b,c) add.f32 a,b,c;
+#define SUB(a,b,c) sub.f32 a,b,c;
+#define MUL(a,b,c) mul.f32 a,b,c;
+#define MAD(a,b,c,d) fma.rn.f32 a,b,c,d;
+#define SAT(a,b) saturate_tmp(a,b)
+#define saturate_tmp(a,b) add.sat.f32 a,b,0.0;
+#define MAX(a,b,c) max.f32 a,b,c;
+#define MIN(a,b,c) min.f32 a,b,c;
+#define ABS(a,b) abs.f32 a,b;
+#define SQ(a,b) sqrt.approx.f32 a,b;
+#define INV(a,b) rcp.approx.f32 a,b;
+#define RSQ(a,b) rsqrt.approx.f32 a,b;
+#define SIN(a,b) sin.approx.f32 a,b;
+#define COS(a,b) cos.approx.f32 a,b;
+#define EXP(a,b) ex2.approx.f32 a,b;
+#define FLOOR(a,b) cvt.rmi.f32.f32 a,b;
+#define FRAC(a,b) { F(whole) FLOOR(whole,b) SUB(a,b,whole) }
+#define LERP(a,b,c,t) { F(diff) SUB(diff,c,b) MAD(a,diff,t,b) }
+#define SMOOTH(a,b) { F(s1) F(s2) SAT(s1,b) MAD(s2,s1,-2.0,3.0) MUL(s1,s1,s1) MUL(a,s1,s2) }
+#define RAMP(a,b,v,k) { F(s3) SUB(s3,b,v) MUL(s3,s3,k) SMOOTH(a,s3) }
+#define SEL(a,p,b,c) selp.f32 a,b,c,p;
+#define SQR(a,b) MUL(a,b,b)
+#define POW4(a,b) SQR(a,b) SQR(a,a)
+#define POW8(a,b) POW4(a,b) SQR(a,a)
+#define SET(a,b,c,d) MOV(a##x,b) MOV(a##y,c) MOV(a##z,d)
+#define CP(a,b) SET(a,b##x,b##y,b##z)
+#define DOT(o,a,b) { F(dp) MUL(dp,a##x,b##x) MAD(dp,a##y,b##y,dp) MAD(o,a##z,b##z,dp) }
+#define CROSS(a,b,c) MUL(a##x,b##y,c##z) MUL(a##y,b##z,c##x) MUL(a##z,b##x,c##y) {F(k1) F(k2) F(k3) MUL(k1,b##z,c##y) MUL(k2,b##x,c##z) MUL(k3,b##y,c##x) SUB(a##x,a##x,k1) SUB(a##y,a##y,k2) SUB(a##z,a##z,k3)}
+#define NORM(a) { F(iv) DOT(iv,a,a) RSQ(iv,iv) SCALE(a,a,iv) }
+#define PLUS(o,a,b) ADD(o##x,a##x,b##x) ADD(o##y,a##y,b##y) ADD(o##z,a##z,b##z)
+#define MINUS(o,a,b) SUB(o##x,a##x,b##x) SUB(o##y,a##y,b##y) SUB(o##z,a##z,b##z)
+#define PROD(o,a,b) MUL(o##x,a##x,b##x) MUL(o##y,a##y,b##y) MUL(o##z,a##z,b##z)
+#define SCALE(o,a,b) MUL(o##x,a##x,b) MUL(o##y,a##y,b) MUL(o##z,a##z,b)
+#define TIMES(o,a,b,c,d) MUL(o##x,a##x,b) MUL(o##y,a##y,c) MUL(o##z,a##z,d)
+#define ACC(o,a,b) MAD(o##x,a##x,b,o##x) MAD(o##y,a##y,b,o##y) MAD(o##z,a##z,b,o##z)
+#define LIGHT(o,a,b,c,d) MAD(o##x,a,b,o##x) MAD(o##y,a,c,o##y) MAD(o##z,a,d,o##z)
+#define VMIX(o,a,b,t) LERP(o##x,a##x,b##x,t) LERP(o##y,a##y,b##y,t) LERP(o##z,a##z,b##z,t)
+#define MIX(o,a,b,c,t) LERP(o##x,o##x,a,t) LERP(o##y,o##y,b,t) LERP(o##z,o##z,c,t)
+#define LOAD4(a,w,adr) ld.global.v4.f32 {a##x,a##y,a##z,w},[adr];
+#define STORE4(adr,a,w) st.global.v4.f32 [adr],{a##x,a##y,a##z,w};
+#define HEAP L(base) ld.param.u64 base,[heap]; I(W) I(H) I(total) I(spp) ld.global.v4.u32 {W,H,total,spp},[base+64];
+#define CAMERA V(R) V(U) V(B) V(O) F(foc) F(time) F(fd) F(lens) LOAD4(R,foc,base) LOAD4(U,time,base+16) LOAD4(B,fd,base+32) LOAD4(O,lens,base+48)
+#define PIXEL I(X) I(Y) I(id) I(bx) I(by) I(tx) I(ty) P(off) mov.u32 bx,%ctaid.x; mov.u32 by,%ctaid.y; mov.u32 tx,%tid.x; mov.u32 ty,%tid.y; mad.lo.u32 X,bx,16,tx; mad.lo.u32 Y,by,16,ty; setp.ge.u32 off,Y,H; @off ret; mad.lo.u32 id,Y,W,X;
+#define DIM F(w) F(h) F(px) F(py) cvt.rn.f32.u32 w,W; cvt.rn.f32.u32 h,H; cvt.rn.f32.u32 px,X; cvt.rn.f32.u32 py,Y; ADD(px,px,0.5) ADD(py,py,0.5) MAD(px,w,-0.5,px) MAD(py,h,-0.5,py) MUL(py,py,-1.0)
+#define HASH(a,x) {I(hashKey) I(mixBits) mov.b32 hashKey,x; shr.u32 mixBits,hashKey,16; xor.b32 hashKey,hashKey,mixBits; mul.lo.u32 hashKey,hashKey,0x7feb352d; shr.u32 mixBits,hashKey,15; xor.b32 hashKey,hashKey,mixBits; mul.lo.u32 hashKey,hashKey,0x846ca68b; shr.u32 mixBits,hashKey,16; xor.b32 hashKey,hashKey,mixBits; cvt.rn.f32.u32 a,hashKey; MUL(a,a,2.3283064365e-10)}
+#define HASH2(o,x,y) {I(i1) I(i2) cvt.rmi.s32.f32 i1,x; cvt.rmi.s32.f32 i2,y; mad.lo.u32 i1,i1,1973,i2; HASH(o,i1)}
+#define NOISE(o,x,y) { F(u1) F(u2) F(n1) F(n2) F(n3) F(n4) I(c1) I(c2) I(k) FLOOR(u1,x) FLOOR(u2,y) cvt.rzi.s32.f32 c1,u1; cvt.rzi.s32.f32 c2,u2; SUB(u1,x,u1) SUB(u2,y,u2) SMOOTH(u1,u1) SMOOTH(u2,u2) mad.lo.u32 k,c1,1973,c2; HASH(n1,k) add.u32 k,k,1; HASH(n2,k) add.u32 k,k,1972; HASH(n3,k) add.u32 k,k,1; HASH(n4,k) LERP(n1,n1,n2,u2) LERP(n3,n3,n4,u2) LERP(o,n1,n3,u1) }
+
+// Project each ellipsoid's support on the two screen axes and bin into 16x16 tiles.
+// The three cofactors form a world-to-unit-sphere transform, including shear.
+#define BOUNDS(A,s,dim,lo,hi) { F(m) F(n) F(bd) F(c) F(d) F(e) F(g) F(i) F(j) V(D) \
+ DOT(m,T,A) MUL(m,m,s) MUL(n,m,iv) CP(D,A) SCALE(D,D,s) ACC(D,B,n) \
+ DOT(c,D,S) DOT(d,D,J) DOT(e,D,K) SQR(g,c) MAD(g,d,d,g) MAD(g,e,e,g) SQ(g,g) MUL(bd,g,sv) \
+ MAD(i,n,foc,dim) ADD(j,i,bd) SUB(i,i,bd) ADD(j,j,2.0) ADD(i,i,-2.0) \
+ MUL(j,j,0.0625) MUL(i,i,0.0625) cvt.rmi.s32.f32 lo,i; cvt.rmi.s32.f32 hi,j; }
+.visible .entry prepare(.param .u64 heap){
+ HEAP CAMERA
+ I(id) I(b) I(l) P(p) mov.u32 b,%ctaid.x; mov.u32 l,%tid.x;
+ mad.lo.u32 id,b,256,l; setp.ge.u32 p,id,total; @p ret;
+ L(src) L(dst) mad.wide.u32 src,id,80,base; add.u64 src,src,4096;
+ V(C) V(S) V(J) V(K) V(T) F(trash)
+ LOAD4(C,trash,src) LOAD4(S,trash,src+16) LOAD4(J,trash,src+32) LOAD4(K,trash,src+48)
+ MINUS(T,C,O)
+ F(z) F(ax) F(ay) F(az) F(r) F(near) F(iv) F(sv) F(hw) F(hh)
+ DOT(z,T,B) MUL(z,z,-1.0)
+ DOT(ax,S,B) DOT(ay,J,B) DOT(az,K,B) SQR(r,ax) MAD(r,ay,ay,r) MAD(r,az,az,r) SQ(r,r)
+ SUB(near,z,r) ADD(ax,z,r) setp.lt.f32 p,ax,0.02; @p ret;
+ I(x0) I(x1) I(y0) I(y1) I(tw) I(th)
+ shr.u32 tw,W,4; add.u32 th,H,15; shr.u32 th,th,4;
+ mov.u32 x0,0; mov.u32 y0,0; mov.u32 x1,tw; mov.u32 y1,th;
+ setp.lt.f32 p,near,0.02; @p bra allTiles;
+ INV(iv,z) INV(sv,near) MUL(sv,sv,foc)
+ cvt.rn.f32.u32 hw,W; cvt.rn.f32.u32 hh,H; MUL(hw,hw,0.5) MUL(hh,hh,0.5)
+ BOUNDS(R,1.0,hw,x0,x1)
+ BOUNDS(U,-1.0,hh,y0,y1)
+allTiles:
+ sub.u32 b,tw,1; min.s32 x1,x1,b; max.s32 x0,x0,0;
+ sub.u32 b,th,1; min.s32 y1,y1,b; max.s32 y0,y0,0;
+ setp.gt.s32 p,x0,x1; @p ret; setp.gt.s32 p,y0,y1; @p ret;
+ V(E) V(G) V(Q) F(det) CROSS(E,J,K) CROSS(G,K,S) CROSS(Q,S,J)
+ DOT(det,E,S) INV(det,det) SCALE(E,E,det) SCALE(G,G,det) SCALE(Q,Q,det)
+ mad.wide.u32 dst,id,64,base; add.u64 dst,dst,0x500000;
+ F(a1) F(a2) F(a3) DOT(a1,T,E) DOT(a2,T,G) DOT(a3,T,Q)
+ STORE4(dst,T,near) STORE4(dst+16,E,a1) STORE4(dst+32,G,a2) STORE4(dst+48,Q,a3)
+ I(x) I(y) I(tile) I(pos) L(ptr)
+ mov.u32 y,y0;
+binY:
+ mov.u32 x,x0;
+binX:
+ mad.lo.u32 tile,y,tw,x; mad.wide.u32 ptr,tile,4,base;
+ atom.global.add.u32 pos,[ptr+0xa00000],1;
+ setp.ge.u32 p,pos,2048; @p bra skip;
+ mad.lo.u32 pos,tile,2048,pos; mad.wide.u32 ptr,pos,4,base;
+ st.global.u32 [ptr+0xb00000],id;
+skip:
+ add.u32 x,x,1; setp.le.s32 p,x,x1; @p bra binX;
+ add.u32 y,y,1; setp.le.s32 p,y,y1; @p bra binY;
+ ret;
+}
+#include "trace.ptx"
+#include "finish.ptx"
+#include "fur.ptx"

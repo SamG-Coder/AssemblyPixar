@@ -1,0 +1,15 @@
+# Local tool output and rendered media
+/build/
+*.obj
+*.exe
+*.cubin
+*.a
+*.rgba
+*.pcm
+*.wav
+*.avi
+*.mp4
+*.zip
+/proof/
+Thumbs.db
+.DS_Store

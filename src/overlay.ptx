@@ -1,0 +1,68 @@
+// Rain sampled through a stack of planes in world coordinates. A drop is depth
+// tested and shielded by the raised wing. Shutter integrates along its velocity.
+ setp.lt.f32 p,rain,0.034; @p bra clear;
+ V(ray) V(hit) F(shelter) F(hx) F(hy) F(hz) F(speed) F(depth) F(den) F(accum) F(drop) F(dens)
+ ld.global.f32 shelter,[base+140];
+ INV(a,foc) MUL(b,a,px) MUL(c,a,py) SCALE(ray,B,-1.0) ACC(ray,R,b) ACC(ray,U,c)
+ MOV(accum,0.0) INV(den,rayz) mov.u32 it,0;
+layers:
+ cvt.rn.f32.u32 a,it; MAD(hz,a,-0.583,2.857)
+ SUB(depth,hz,Oz) MUL(depth,depth,den)
+ setp.ge.f32 p,depth,z; @p bra noDrop;
+ setp.lt.f32 p,depth,0.875; @p bra noDrop;
+ CP(hit,O) ACC(hit,ray,depth)
+ setp.lt.f32 p,hity,0.0; @p bra noDrop;
+ // World space shadow of the wing
+ ADD(hx,hitx,-1.23) ABS(hx,hx) ADD(hy,hitz,-0.46) ABS(hy,hy)
+ RAMP(b,hx,0.925,-4.0) RAMP(c,hy,0.72,-5.1) MUL(c,b,c)
+ RAMP(b,hity,1.22,-4.0) MUL(c,c,b) MAD(dens,c,shelter,-1.0) ABS(dens,dens)
+ mad.lo.u32 idx,it,651,13; HASH(g,idx) MAD(speed,g,1.6,4.18)
+ MAD(u,hity,0.29,hitx) MAD(u,u,4.24,a)
+ MAD(v,time,speed,hity) MAD(v,v,0.947,g)
+ HASH2(m,u,v) MUL(n,rain,0.44)
+ setp.gt.f32 p,m,n; @p bra noDrop;
+ FRAC(u,u) FRAC(v,v)
+ MUL(q,m,7.971) FRAC(q,q) MAD(q,q,0.92,0.04) SUB(u,u,q)
+ ADD(v,v,-0.5) ABS(u,u) ABS(v,v)
+ MUL(u,u,38.0) MUL(v,v,10.4)
+ RAMP(u,u,1.0,-1.57) RAMP(v,v,1.0,-1.59) MUL(drop,u,v)
+ MUL(drop,drop,dens) MAD(b,depth,-0.068,0.971) SAT(b,b)
+ MAD(accum,drop,b,accum)
+noDrop:
+ add.u32 it,it,1; setp.lt.u32 p,it,17; @p bra layers;
+ MUL(accum,accum,rain) MAD(c,flash,0.64,0.32) MUL(c,accum,c)
+ LIGHT(col,c,0.48,0.73,0.99)
+clear:
+// Hand drawn monoline title. All distances use a single camera-independent gate.
+ F(title) ld.global.f32 title,[base+132]; setp.le.f32 p,title,0.001; @p bra noTitle;
+ F(gate) F(lx) F(ly) F(distG) F(distL) F(distO) F(distW) F(star)
+ MAD(gate,time,0.078,8.52) ADD(lx,cx,0.115) MUL(lx,lx,gate)
+ ADD(ly,cy,-0.147) MUL(ly,ly,gate)
+#define SEG(d0,x0,y0,x1,y1) {F(ex) F(ey) F(dx1) F(dy1) F(pr) F(ln) F(dd) SUB(ex,lx,x0) SUB(ey,ly,y0) SUB(dx1,x1,x0) SUB(dy1,y1,y0) MUL(pr,ex,dx1) MAD(pr,ey,dy1,pr) SQR(ln,dx1) MAD(ln,dy1,dy1,ln) INV(ln,ln) MUL(pr,pr,ln) SAT(pr,pr) MUL(pr,pr,-1.0) MAD(ex,dx1,pr,ex) MAD(ey,dy1,pr,ey) SQR(dd,ex) MAD(dd,ey,ey,dd) SQ(dd,dd) MIN(d0,d0,dd)}
+#define RING(o,xx,yy,rr) { F(ru) F(rv) SUB(ru,lx,xx) SUB(rv,ly,yy) SQR(ru,ru) MAD(ru,rv,rv,ru) SQ(ru,ru) SUB(ru,ru,rr) ABS(o,ru) }
+ RING(distG,-1.689,0.0,0.455)
+ ADD(a,lx,1.689) setp.gt.f32 p,a,0.0; @!p bra gstroke;
+ MAX(a,ly,0.0) MAD(b,lx,-0.91,-1.537) ADD(b,b,ly) MUL(b,b,-0.739)
+ MIN(a,a,b) MAX(distG,distG,a)
+gstroke:
+ SEG(distG,-1.662,0.0,-1.234,0.0)
+ SEG(distG,-1.234,0.0,-1.234,-0.213)
+ SEG(distG,-1.234,-0.213,-1.377,-0.332)
+ MOV(distL,9.0)
+ SEG(distL,-0.864,0.455,-0.864,-0.455)
+ SEG(distL,-0.864,-0.455,-0.293,-0.455)
+ RING(distO,0.396,0.0,0.455)
+ MOV(distW,9.0)
+ SEG(distW,1.074,0.455,1.372,-0.455)
+ SEG(distW,1.372,-0.455,1.677,0.19)
+ SEG(distW,1.677,0.19,1.981,-0.455)
+ SEG(distW,1.981,-0.455,2.279,0.455)
+ MIN(a,distG,distL) MIN(a,a,distO) MIN(a,a,distW)
+ RAMP(b,a,0.047,-51.0)
+ MUL(c,a,-16.0) EXP(c,c) MAD(d,b,1.81,0.0) MAD(d,c,0.71,d)
+ // Spark suspended inside the O
+ ADD(a,lx,-0.396) ABS(a,a) ABS(c,ly)
+ SQ(a,a) SQ(c,c) MUL(c,c,0.788) ADD(a,a,c) RAMP(star,a,0.444,-14.0)
+ MUL(e,time,4.13) SIN(e,e) MAD(e,e,0.47,1.1) MAD(d,star,e,d)
+ MUL(d,d,title) LIGHT(col,d,1.59,1.023,0.412)
+noTitle:

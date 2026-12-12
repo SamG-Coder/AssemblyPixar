@@ -1,0 +1,25 @@
+// The ambient term is modulated at two radii by the visible depth field.
+ setp.gt.f32 p,z,18.0; @p bra noAO;
+ V(N) V(delta) V(ray) F(tmp) F(cu) F(cv) F(df) F(ao) F(radius) F(amt) F(gain)
+ LOAD4(N,gain,ptr+0x26000000)
+ INV(tmp,foc) MAD(cu,x,tmp,0.0) MUL(cv,y,tmp)
+ cvt.rn.f32.u32 w,W; MUL(df,w,0.5) SUB(df,x,df) MUL(cu,df,tmp)
+ cvt.rn.f32.u32 df,H; MAD(df,df,0.5,0.0) SUB(df,df,y) MUL(cv,df,tmp)
+ SCALE(ray,B,-1.0) ACC(ray,R,cu) ACC(ray,U,cv)
+ INV(df,z) MUL(radius,foc,df) MUL(radius,radius,0.395)
+ mov.u32 it,0; MOV(ao,0.0)
+contact:
+ ADD(angle,angle,2.39996323) SIN(oy,angle) COS(ox,angle)
+ cvt.rn.f32.u32 ro,it; MAD(ro,ro,0.03125,0.025) SQR(ro,ro) MUL(d,ro,radius) ADD(d,d,1.9)
+ COORD(x,y,W,H,ox,oy,d)
+ mad.wide.u32 tex,idx,16,base; ld.global.f32 z2,[tex+0x1100000c];
+ SUB(df,z2,z) SCALE(delta,ray,df) MUL(l,d,z2) MUL(l,l,tmp)
+ MUL(cu,ox,l) MUL(cv,oy,l) MUL(cv,cv,-1.0)
+ ACC(delta,R,cu) ACC(delta,U,cv)
+ DOT(r2,delta,delta) MAX(r2,r2,0.00005) RSQ(l,r2)
+ DOT(amt,delta,N) MAD(amt,amt,l,-0.106) SAT(amt,amt)
+ MAD(r2,r2,-3.63,1.0) SAT(r2,r2) MAD(ao,amt,r2,ao)
+ add.u32 it,it,1; setp.lt.u32 p,it,32; @p bra contact;
+ MUL(ao,ao,-0.148) MUL(ao,ao,gain) EXP(ao,ao)
+ SCALE(col,col,ao)
+noAO:

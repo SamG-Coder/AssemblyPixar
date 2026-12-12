@@ -1,0 +1,196 @@
+// Materials are linear RGB. Hit is the local point on the unit sphere.
+// velvet, glints and mottling follow the model through its animation.
+#define IS(n) setp.eq.u32 p,mat,n;
+ F(nv) F(velvet) F(spec) F(em) F(rough) F(no) F(fuzz) F(sss)
+ DOT(nv,N,rd) MUL(nv,nv,-1.0) SAT(nv,nv)
+ MOV(velvet,0.0) MOV(spec,0.06) MOV(em,0.0) MOV(rough,0.0) MOV(sss,0.0)
+ IS(3) @p bra cornea;
+ IS(9) @p bra mote;
+ IS(18) @p bra mote;
+ IS(12) @p bra distant;
+ IS(1) @p bra plush;
+ IS(2) @p bra plush;
+ IS(14) @p bra plush;
+ IS(6) @p bra forestFloor;
+ IS(5) @p bra leaf;
+ IS(11) @p bra leaf;
+ IS(10) @p bra toadstool;
+ IS(15) @p bra trunk;
+ IS(8) @p bra lantern;
+ IS(4) @p mov.f32 spec,0.36;
+ IS(4) @p mov.f32 sss,0.16;
+ IS(7) @p mov.f32 spec,0.48;
+ IS(13) @p mov.f32 spec,0.96;
+ IS(13) @p mov.f32 em,0.12;
+ IS(16) @p mov.f32 spec,0.012;
+ IS(17) @p mul.f32 em,swarm,2.0;
+ bra illum;
+plush:
+ // Tapered fibres radiating out from the face, with displaced cream bib
+ MAD(u,Hitz,0.431,Hitx) MAD(v,Hitz,0.27,Hity) MAD(u,Hitx,Hity,u)
+ MUL(u,u,61.0) MUL(v,v,30.0)
+ NOISE(no,u,v) MAD(u,u,3.85,no) MAD(v,v,2.45,no) NOISE(fuzz,u,v)
+ MUL(u,u,2.19) MUL(v,v,1.83) HASH2(d,u,v)
+ MUL(no,no,0.39) MAD(no,fuzz,0.33,no) MAD(no,d,0.28,no)
+ ADD(no,no,-0.5)
+ MOV(velvet,1.25) MOV(spec,0.017) MOV(sss,0.085)
+ IS(1) @!p bra stroke;
+ // Double lobed plumage and a pale breast
+ ABS(a,Hitx) ADD(b,a,-0.312) MUL(b,b,2.14)
+ ADD(c,Hity,-0.083) MUL(c,c,1.95)
+ SQR(e,b) MAD(e,c,c,e)
+ MUL(b,Hitx,1.55) ADD(c,Hity,0.64) MUL(c,c,1.40)
+ SQR(f,b) MAD(f,c,c,f)
+ MIN(g,e,f) SUB(j,e,f) ABS(j,j) MAD(j,j,-2.0,1.0) SAT(j,j) SQR(j,j) MAD(g,j,-0.125,g)
+ MAD(g,no,0.36,g) RAMP(g,g,1.04,-8.0)
+ RAMP(j,Hitz,0.05,6.0) MUL(g,g,j)
+ RAMP(j,Hity,0.05,1.55)
+ MIX(baseCol,0.02,0.145,0.34,j)
+ MIX(baseCol,0.98,0.895,0.72,g)
+ // Cheeks
+ ADD(b,a,-0.558) ADD(c,Hity,0.102) SQR(b,b) MUL(b,b,60.0) SQR(c,c) MAD(c,c,179.0,b)
+ MUL(c,c,-1.12) EXP(c,c) MAX(j,Hitz,0.0) MUL(c,c,j) MUL(c,c,0.87)
+ MIX(baseCol,1.15,0.262,0.127,c)
+ // Small scallops on lower bib
+ MUL(u,Hitx,7.4) MUL(v,Hity,5.25) FLOOR(d,v) MAD(u,d,0.5,u)
+ FRAC(u,u) FRAC(v,v) ADD(u,u,-0.5) ADD(v,v,-0.5) ABS(u,u)
+ MAD(v,u,-0.52,v) SQR(b,u) SQR(c,v) MAD(b,c,1.56,b)
+ RAMP(b,b,0.1,-15.0) RAMP(c,Hity,-0.38,-8.0)
+ MUL(b,b,c) MUL(b,b,g) MUL(b,b,0.42) MIX(baseCol,0.26,0.54,0.51,b)
+stroke:
+ MAD(c,no,0.66,1.0) SCALE(baseCol,baseCol,c)
+ MAD(Nx,no,0.10,Nx) MAD(Ny,no,0.19,Ny) MAD(Nz,no,0.04,Nz) NORM(N)
+ bra illum;
+forestFloor:
+ MUL(u,Wpx,2.05) MUL(v,Wpz,2.05) NOISE(no,u,v)
+ MUL(u,u,6.0) MUL(v,v,6.0) NOISE(a,u,v)
+ MUL(u,u,6.0) MUL(v,v,6.0) NOISE(b,u,v)
+ MUL(u,u,2.0) MUL(v,v,2.0) HASH2(c,u,v)
+ MUL(d,no,0.44) MAD(d,a,0.24,d) MAD(d,b,0.23,d) MAD(d,c,0.17,d)
+ RAMP(e,d,0.27,1.85)
+ MIX(baseCol,0.009,0.043,0.059,0.96)
+ MIX(baseCol,0.27,0.49,0.135,e)
+ ADD(c,c,-0.5) ADD(b,b,-0.5)
+ MAD(Nx,c,0.5,Nx) MAD(Nz,b,0.72,Nz) NORM(N)
+ MOV(velvet,0.52) MOV(spec,0.01) bra illum;
+trunk:
+ MUL(u,Wpx,4.0) MUL(v,Wpy,0.8) MAD(u,Wpz,3.0,u)
+ NOISE(a,u,v) MUL(u,u,5.0) MUL(v,v,4.0) NOISE(b,u,v)
+ MAD(a,a,0.84,0.33) MAD(a,b,0.49,a) SCALE(baseCol,baseCol,a)
+ MOV(spec,0.01) bra illum;
+leaf:
+ MOV(sss,0.35) MOV(spec,0.24) MOV(velvet,0.15)
+ ABS(a,Hitx) RAMP(b,a,0.059,-20.0) MUL(c,a,0.91) SUB(c,Hity,c)
+ MUL(c,c,5.8) FRAC(c,c) RAMP(c,c,0.86,7.0)
+ MUL(b,b,0.22) MAD(b,c,0.084,b) MAD(d,Hity,0.36,0.94)
+ ADD(b,b,d) SCALE(baseCol,baseCol,b)
+ IS(11) @p fma.rn.f32 em,swarm,0.33,0.04;
+ bra illum;
+toadstool:
+ MAD(u,Hitz,0.16,Hitx) MAD(v,Hitz,0.26,Hity)
+ MUL(u,u,3.45) MUL(v,v,2.44) HASH2(a,u,v) FRAC(u,u) FRAC(v,v)
+ ADD(u,u,-0.5) ADD(v,v,-0.5) SQR(u,u) MAD(u,v,v,u)
+ MAD(u,a,-0.09,u) RAMP(u,u,0.007,-90.0)
+ RAMP(v,Hity,-0.2,6.0) MUL(u,u,v)
+ MIX(baseCol,1.0,0.82,0.52,u)
+ RAMP(v,Hity,0.015,-6.0) MIX(baseCol,1.0,0.57,0.31,v)
+ MAD(em,swarm,0.3,0.046) MOV(sss,0.24) MOV(spec,0.40) bra illum;
+lantern:
+ MOV(sss,0.25) MOV(spec,0.21)
+ RAMP(a,Hity,0.24,-1.15) MIX(baseCol,1.0,0.33,0.018,a)
+ ABS(a,Hitx) ADD(a,a,-0.60) ADD(b,Hity,0.05)
+ SQR(a,a) MAD(a,b,b,a) MUL(a,a,-47.0) EXP(a,a) MUL(a,a,0.89)
+ MIX(baseCol,1.0,0.085,0.016,a)
+ MAD(em,power,0.845,0.035) MOV(velvet,0.40)
+ bra illum;
+mote:
+ IS(18) SEL(a,p,power,k1) MAD(a,a,4.5,0.16)
+ MAD(b,nv,1.4,0.34) MUL(a,a,b) SCALE(col,baseCol,a)
+ bra haze;
+distant:
+ MUL(u,Wpx,1.32) MAD(u,Wpz,0.741,u) MUL(v,Wpy,3.6) NOISE(a,u,v)
+MUL(u,u,4.0) MUL(v,v,2.1) NOISE(b,u,v)
+MAD(c,a,0.567,0.08) MAD(c,b,0.251,c) MAD(d,Ny,0.65,0.42) MUL(c,c,d)
+SCALE(col,baseCol,c) LIGHT(col,c,0.021,0.068,0.113)
+bra haze;
+
+cornea:
+ // The iris sits behind a glossy dark limbal ring. k1,k2 control the gaze.
+ SUB(u,Hitx,k1) SUB(v,Hity,k2) SQR(a,u) MAD(a,v,v,a) SQ(a,a)
+ RAMP(b,a,0.91,-6.5) RAMP(c,a,0.535,19.0) MUL(b,b,c)
+ MAD(d,v,-0.53,0.48) MAX(d,d,0.0) SQR(d,d)
+ MAX(e,a,0.02) INV(e,e) MUL(e,e,75.0) MUL(f,u,e) MUL(g,v,e) NOISE(j,f,g)
+ MAD(j,j,0.46,0.78) MUL(b,b,j) MAD(d,d,1.16,0.1) MUL(b,b,d)
+ SCALE(col,baseCol,b)
+ SET(T,0.004,0.003,0.009) PLUS(col,col,T)
+ RAMP(b,Hitz,0.16,1.65) SCALE(col,col,b)
+ // Sky, softbox and a double pin light
+ RAMP(b,Ny,-0.03,1.26) SQR(b,b) LIGHT(col,b,0.084,0.158,0.27)
+ MAD(c,nv,-1.0,1.0) POW4(c,c) LIGHT(col,c,0.14,0.235,0.31)
+ DOT(b,N,R) DOT(c,N,U)
+ ADD(d,b,0.27) ADD(e,c,-0.38) SQR(d,d) MAD(d,e,e,d)
+ RAMP(f,d,0.031,-118.0) MUL(g,d,-14.0) EXP(g,g) MAD(f,g,0.11,f) LIGHT(col,f,2.9,3.35,3.3)
+ ADD(d,b,-0.13) ADD(e,c,-0.55) SQR(d,d) MAD(d,e,e,d)
+ RAMP(f,d,0.0065,-300.0) LIGHT(col,f,1.7,2.2,2.6)
+ MINUS(luv,Li,Wp) DOT(d,luv,luv) RSQ(e,d) SCALE(luv,luv,e)
+ MINUS(luv,luv,rd) NORM(luv) DOT(d,N,luv) SAT(d,d) POW8(d,d) POW8(d,d)
+ MIN(e,e,1.0) MUL(d,d,e) MUL(d,d,power) LIGHT(col,d,2.2,1.15,0.36)
+ bra haze;
+illum:
+ V(amb) V(key) V(bounce) V(Hl)
+ SET(Sun,-0.592,0.728,-0.345)
+ F(ao) F(sh) F(sunlight) F(kd) F(dist) F(lamp)
+ MOV(ao,1.0) MOV(sh,1.0)
+ // Solid angle occlusion with a soft penumbra for the moon key.
+ I(nocc) I(nc) ld.global.u32 nocc,[base+128]; mov.u32 nc,0;
+ setp.eq.u32 p,nocc,0; @p bra doneAO;
+ setp.gt.f32 p,t,19.0; @p bra doneAO;
+sphereAO:
+ mad.wide.u32 addr,nc,16,base; LOAD4(T,a,addr+256)
+ MINUS(T,T,Wp) DOT(b,T,T) MAX(b,b,0.000001) RSQ(c,b) MUL(d,a,c)
+ MIN(d,d,1.0) DOT(e,N,T) MUL(e,e,c) MAD(f,d,0.47,e) SAT(f,f)
+ SQR(g,d) MUL(f,f,g) MAD(f,f,-0.84,1.0) MUL(ao,ao,f)
+ DOT(j,Sun,T) MUL(j,j,c) MAD(k,j,-1.0,1.0)
+ MUL(k,k,2.0) SQ(k,k) SUB(k,d,k) MAD(k,k,1.88,0.44) SAT(k,k)
+ MAD(e,d,0.13,e) SAT(e,e) MUL(k,k,e) MAD(k,k,-0.81,1.0) MUL(sh,sh,k)
+ add.u32 nc,nc,1; setp.lt.u32 p,nc,nocc; @p bra sphereAO;
+doneAO:
+ // Soft horizon bounce and key
+ MAD(a,Ny,0.46,0.55) SAT(a,a)
+ SET(amb,0.089,0.058,0.093) MIX(amb,0.195,0.351,0.626,a)
+ MAD(b,rain,-0.22,1.0) SCALE(amb,amb,b) LIGHT(amb,flash,0.25,0.39,0.55)
+ MAX(ao,ao,0.066) SCALE(amb,amb,ao)
+ DOT(kd,N,Sun) MAD(a,kd,0.67,0.33) SAT(a,a)
+ MAD(sunlight,rain,-0.84,1.0) MAD(sunlight,flash,2.65,sunlight)
+ MUL(sunlight,sunlight,sh) MUL(a,a,sunlight)
+ LIGHT(amb,a,0.79,1.22,1.62)
+ SET(key,-0.54,0.38,0.75)
+ DOT(d,key,N) MAD(d,d,0.63,0.37) SAT(d,d) MUL(d,d,ao)
+ MAD(e,rain,-0.7,1.0) MUL(d,d,e) LIGHT(amb,d,0.275,0.30,0.36)
+ // Local fruit-coloured light
+ MINUS(luv,Li,Wp) DOT(dist,luv,luv) MAX(dist,dist,0.00001) RSQ(a,dist) SCALE(luv,luv,a)
+ MAD(lamp,dist,1.03,0.329) INV(lamp,lamp) MUL(lamp,lamp,power)
+ IS(8) @p mov.f32 lamp,0.0;
+ DOT(b,luv,N) MAD(c,b,0.70,0.3) SAT(c,c)
+ MAD(d,ao,0.66,0.34) MUL(lamp,lamp,d)
+ MUL(c,c,lamp) LIGHT(amb,c,2.26,0.858,0.189)
+ // Subsurface wrap
+ MAD(c,kd,-0.5,0.5) MUL(c,c,sss) MUL(c,c,sunlight)
+ LIGHT(amb,c,0.84,0.62,0.39)
+ MAD(c,b,-0.5,0.5) MUL(c,c,sss) MUL(c,c,lamp)
+ LIGHT(amb,c,1.57,0.46,0.1)
+ PROD(col,baseCol,amb) ACC(col,baseCol,em)
+ // Fabric grazing sheen, a cold rim and two specular lobes
+ SUB(a,1.0,nv) SQR(a,a) MAD(d,velvet,0.65,0.16) MUL(d,d,a) MUL(d,d,ao)
+ MAD(e,kd,0.84,0.25) SAT(e,e) MUL(e,e,sunlight) MUL(e,e,d)
+ LIGHT(col,e,0.52,1.55,2.85)
+ MAD(e,b,0.76,0.26) SAT(e,e) MUL(e,e,lamp) MUL(e,e,d)
+ LIGHT(col,e,1.48,0.78,0.22)
+ MINUS(Hl,Sun,rd) NORM(Hl) DOT(d,Hl,N) SAT(d,d) POW8(d,d) POW4(d,d)
+ MUL(d,d,spec) MUL(d,d,sunlight) LIGHT(col,d,0.61,0.97,1.28)
+ MINUS(Hl,luv,rd) NORM(Hl) DOT(d,Hl,N) SAT(d,d) POW8(d,d) POW4(d,d)
+ MUL(d,d,spec) MUL(d,d,lamp) LIGHT(col,d,1.31,0.755,0.246)
+haze:
+ setp.eq.u32 p,mat,5; setp.eq.or.u32 p,mat,6,p; setp.eq.or.u32 p,mat,15,p; @p mul.f32 colx,colx,0.26; @p mul.f32 coly,coly,0.39; @p mul.f32 colz,colz,0.52;
+ SUB(a,t,fd) MAX(a,a,0.0) MAD(b,rain,-0.046,-0.059) MUL(a,a,b) EXP(a,a)
+ SUB(b,1.0,a) SCALE(col,col,a) LIGHT(col,b,0.027,0.077,0.183)

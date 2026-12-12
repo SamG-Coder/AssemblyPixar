@@ -1,0 +1,51 @@
+// Strand pass. Grow fine filaments over the actual deformed surface of the bird.
+// Each thread projects a strand, clips against scene depth and writes a root ID.
+// Depth/priority resolution is order independent, including at the silhouette.
+.visible .entry comb(.param .u64 heap){
+ HEAP CAMERA
+ I(id) I(path) I(seed) I(hid) P(p) L(ob)
+ mov.u32 seed,%ctaid.x; mov.u32 path,%tid.x; mad.lo.u32 id,seed,256,path;
+ ld.global.u32 hid,[base+144];
+ mad.wide.u32 ob,hid,80,base; add.u64 ob,ob,4096;
+ V(C) V(A) V(J) V(K) V(N) V(M) V(T) V(Hair) V(delta)
+ F(a) F(b) F(c) F(d) F(e) F(j) F(k) F(l) F(q) F(s) F(u) F(v)
+ LOAD4(C,a,ob) LOAD4(A,a,ob+16) LOAD4(J,a,ob+32) LOAD4(K,a,ob+48)
+ MINUS(C,C,O)
+ HASH(a,id) mad.lo.u32 seed,id,79439,13737; HASH(b,seed)
+ MAD(Ny,a,2.0,-1.0) MAD(c,Ny,Ny,-1.0) ABS(c,c) SQ(c,c)
+ MUL(d,b,6.2831853) COS(Nx,d) SIN(Nz,d) MUL(Nx,Nx,c) MUL(Nz,Nz,c)
+ SCALE(M,A,Nx) ACC(M,J,Ny) ACC(M,K,Nz) PLUS(T,M,C)
+ DOT(e,M,T) setp.gt.f32 p,e,0.3; @p ret;
+ DOT(d,T,B) MUL(d,d,-1.0) setp.le.f32 p,d,0.1; @p ret;
+ F(hw) F(hh) F(x) F(y) F(z) F(xx) F(yy) F(zz) F(f)
+ cvt.rn.f32.u32 hw,W; cvt.rn.f32.u32 hh,H; MUL(hw,hw,0.5) MUL(hh,hh,0.5)
+ INV(f,d) MUL(f,f,foc) DOT(x,T,R) DOT(y,T,U) MUL(y,y,-1.0) MAD(x,x,f,hw) MAD(y,y,f,hh)
+ I(ix) I(iy) I(idx) I(color) I(priority) L(at) L(pix)
+ cvt.rmi.s32.f32 ix,x; cvt.rmi.s32.f32 iy,y; setp.ge.u32 p,ix,W; @p ret; setp.ge.u32 p,iy,H; @p ret;
+ mad.lo.u32 idx,iy,W,ix; mad.wide.u32 at,idx,16,base;
+ ld.global.f32 z,[at+0x2600000c]; setp.lt.f32 p,z,1.1; @p ret; ld.global.f32 z,[at+0x1100000c]; SUB(z,z,d) ABS(z,z) setp.gt.f32 p,z,0.057; @p ret;
+ // A sphere tangent combed down the cheeks and swept back at the crown.
+ add.u32 seed,seed,99447; HASH(a,seed) add.u32 seed,seed,89; HASH(b,seed)
+ add.u32 seed,seed,67; HASH(c,seed) add.u32 seed,seed,123211; HASH(q,seed)
+ MUL(s,Ny,-0.7) MAD(s,Nz,-0.72,s) SCALE(Hair,M,s)
+ MAD(l,a,0.79,-0.395) ACC(Hair,A,l) MAD(l,b,0.40,0.51) ACC(Hair,J,l)
+ MAD(l,c,0.46,0.52) ACC(Hair,K,l)
+ MAD(l,q,0.76,0.61) SCALE(delta,M,l) MINUS(delta,delta,Hair)
+ MUL(l,q,0.011) ADD(l,l,0.005) ACC(T,delta,l)
+ DOT(zz,T,B) MUL(zz,zz,-1.0)
+ INV(f,zz) MUL(f,f,foc) DOT(xx,T,R) DOT(yy,T,U) MUL(yy,yy,-1.0)
+ MAD(xx,xx,f,hw) MAD(yy,yy,f,hh) SUB(xx,xx,x) SUB(yy,yy,y)
+ ABS(a,xx) ABS(b,yy) MAX(a,a,b) MAX(a,a,1.0) MIN(a,a,24.0)
+ INV(b,a) MUL(xx,xx,b) MUL(yy,yy,b)
+ MAD(b,c,151.0,103.0) cvt.rni.u32.f32 priority,b; shl.b32 priority,priority,24; or.b32 color,priority,idx;
+ I(outId) I(old)
+strand:
+ ADD(x,x,xx) ADD(y,y,yy)
+ cvt.rmi.s32.f32 ix,x; cvt.rmi.s32.f32 iy,y; setp.ge.u32 p,ix,W; @p ret; setp.ge.u32 p,iy,H; @p ret;
+ mad.lo.u32 outId,iy,W,ix; mad.wide.u32 at,outId,16,base; ld.global.f32 z,[at+0x1100000c];
+ SUB(z,z,zz) setp.lt.f32 p,z,-0.045; @p ret;
+ mad.wide.u32 pix,outId,4,base;
+ atom.global.max.u32 old,[pix+0x2e000000],color;
+ ADD(a,a,-1.0) setp.gt.f32 p,a,0.0; @p bra strand;
+ ret;
+}
